@@ -523,6 +523,14 @@
             font-size: 0.75rem;
         }
 
+        .plane-item.selectable { cursor: pointer; transition: background .2s, box-shadow .2s, transform .2s; }
+        .plane-item.selectable.highlight {
+            background: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 0 14px rgba(0, 212, 255, 0.45);
+            transform: translateX(3px);
+        }
+        .plane-grid-info .pi-label { color: #888; margin-right: 4px; }
+
         .info-label {
             color: #888;
         }
@@ -1421,12 +1429,40 @@
                 const a = (i / 64) * Math.PI * 2, x = radius * Math.cos(a), z = radius * Math.sin(a);
                 linePoints.push(new THREE.Vector3(x, -z * Math.sin(incRad), z * Math.cos(incRad)));
             }
-            group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(linePoints), new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.3 })));
+            const orbitLineMesh = new THREE.Line(new THREE.BufferGeometry().setFromPoints(linePoints), new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: 0.3 }));
+            group.add(orbitLineMesh);
+            group.userData.line = orbitLineMesh;
+            group.userData.points = group.children.find(c => c.isPoints) || null;
 
             const targetGroup = (body === 'moon') ? moon : (body === 'duna') ? duna : (body === 'minmus') ? minmus : (body === 'laythe' ? laythe : earthGroup);
             targetGroup.add(group);
             planeGroups.push(group);
+            return group;
         }
+
+        // --- Resaltado de planos (hover en PC / toque en móvil) ---
+        const planeGroupById = {};
+        let highlightedPlaneId = null;
+        const setPlaneHighlight = (id) => {
+            highlightedPlaneId = id;
+            Object.keys(planeGroupById).forEach(pid => {
+                const g = planeGroupById[pid];
+                if (!g) return;
+                const on = pid === id;
+                if (g.userData.line) {
+                    g.userData.line.material.opacity = on ? 1 : (id ? 0.12 : 0.3);
+                    g.userData.line.scale.setScalar(on ? 1.02 : 1);
+                }
+                if (g.userData.points) {
+                    g.userData.points.material.size = on ? 0.07 : 0.03;
+                    g.userData.points.material.opacity = id && !on ? 0.35 : 1;
+                    g.userData.points.material.transparent = !!id;
+                    g.userData.points.material.needsUpdate = true;
+                }
+            });
+            document.querySelectorAll('#planes-list .plane-item').forEach(el => el.classList.toggle('highlight', el.dataset.planeId === id));
+        };
+        window.setPlaneHighlight = setPlaneHighlight;
 
         const DEFAULT_PLANES = {
             "-default_p1": {
@@ -1456,12 +1492,13 @@
             window.currentPlanes = planes;
             planeGroups.forEach(g => { if (g && g.parent) g.parent.remove(g); });
             planeGroups.length = 0;
+            Object.keys(planeGroupById).forEach(k => delete planeGroupById[k]);
             const list = document.getElementById('planes-list'), target = document.getElementById('targetPlane');
             if (list) list.innerHTML = '';
             if (target) target.innerHTML = '';
             Object.keys(planes).forEach((id, i) => {
                 const p = planes[id];
-                createPlane(i, p.alt, p.inc, p.count, p.color, p.body || 'earth');
+                planeGroupById[id] = createPlane(i, p.alt, p.inc, p.count, p.color, p.body || 'earth');
                 let bodyName = 'Kerbin';
                 if (p.body === 'moon') bodyName = 'Mun';
                 if (p.body === 'laythe') bodyName = 'Laythe';
@@ -1469,9 +1506,11 @@
                 if (p.body === 'minmus') bodyName = 'Minmus';
                 const badge = `<span style="background:rgba(255,255,255,0.1); padding:2px 6px; border-radius:4px; font-size:0.7rem; margin-left:5px;">${bodyName}</span>`;
                 const deleteBtn = isAdmin ? `<button onclick="window.deletePlane('${id}')" style="background:none; border:none; color:#ff3333; cursor:pointer;"><i class="fas fa-trash"></i></button>` : '';
-                if (list) list.innerHTML += `<div class="plane-item"><div class="plane-header"><span class="plane-name">${p.name} ${badge}</span> ${deleteBtn}</div><div class="plane-grid-info"><span>${p.alt}km</span> <span>${p.count} sats</span></div></div>`;
+                if (list) list.innerHTML += `<div class="plane-item selectable" data-plane-id="${id}" style="border-left-color:${p.color || '#00d4ff'};"><div class="plane-header"><span class="plane-name">${p.name} ${badge}</span> ${deleteBtn}</div><div class="plane-grid-info"><span><span class="pi-label">Altitud</span>${p.alt} km</span> <span><span class="pi-label">Inclinación</span>${p.inc ?? 0}°</span> <span><span class="pi-label">Satélites</span>${p.count}</span></div></div>`;
                 if (target) target.innerHTML += `<option value="${id}">${p.name} (${bodyName[0]})</option>`;
             });
+            if (highlightedPlaneId && !planeGroupById[highlightedPlaneId]) highlightedPlaneId = null;
+            setPlaneHighlight(highlightedPlaneId);
             const pKeys = Object.keys(planes);
             const totalSats = Object.values(planes).reduce((s, p) => s + (parseInt(p.count) || 0), 0);
             const activePlanesEl = document.getElementById('stats-active-planes');
@@ -1484,6 +1523,25 @@
 
         // Render stored/default planes immediately so visitors are never blocked
         window.renderPlanesData(window.currentPlanes);
+
+        // Interacción: hover (mouse) y toque/clic (móvil) sobre cada plano de la lista
+        (() => {
+            const list = document.getElementById('planes-list');
+            if (!list) return;
+            const itemOf = (t) => t.closest && t.closest('.plane-item[data-plane-id]');
+            list.addEventListener('pointerover', (e) => {
+                if (e.pointerType !== 'mouse') return;
+                const it = itemOf(e.target); if (it) setPlaneHighlight(it.dataset.planeId);
+            });
+            list.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') setPlaneHighlight(null); });
+            list.addEventListener('click', (e) => {
+                if (e.target.closest('button')) return; // no interferir con el botón eliminar
+                const it = itemOf(e.target); if (!it) return;
+                // En táctil alterna selección; con mouse el hover ya lo resalta
+                const id = it.dataset.planeId;
+                setPlaneHighlight(highlightedPlaneId === id && e.pointerType !== 'mouse' ? null : id);
+            });
+        })();
 
         onValue(ref(database, 'geonet/planes'), snap => {
             const planes = snap.val();
