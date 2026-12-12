@@ -523,6 +523,14 @@
             font-size: 0.75rem;
         }
 
+        .body-group-header {
+            display: flex; justify-content: space-between; align-items: center;
+            font-family: Orbitron; font-size: 0.7rem; letter-spacing: 1px; text-transform: uppercase;
+            color: #00d4ff; padding: 4px 2px; margin: 12px 0 8px;
+            border-bottom: 1px solid rgba(0, 212, 255, 0.3);
+        }
+        .body-group-header:first-child { margin-top: 0; }
+        .body-group-header span:last-child { color: #888; font-size: 0.65rem; }
         .plane-item.selectable { cursor: pointer; transition: background .2s, box-shadow .2s, transform .2s; }
         .plane-item.selectable.highlight {
             background: rgba(255, 255, 255, 0.14);
@@ -1496,8 +1504,19 @@
             const list = document.getElementById('planes-list'), target = document.getElementById('targetPlane');
             if (list) list.innerHTML = '';
             if (target) target.innerHTML = '';
-            Object.keys(planes).forEach((id, i) => {
+            const BODY_ORDER = ['earth', 'moon', 'minmus', 'duna', 'laythe'];
+            const BODY_NAMES = { earth: 'Kerbin', moon: 'Mun', minmus: 'Minmus', duna: 'Duna', laythe: 'Laythe' };
+            const bodyIdx = (id) => { const k = BODY_ORDER.indexOf(planes[id].body || 'earth'); return k < 0 ? BODY_ORDER.length : k; };
+            const orderedIds = Object.keys(planes).sort((a, b) => bodyIdx(a) - bodyIdx(b)); // sort estable: conserva el orden dentro de cada cuerpo
+            let lastBody = null;
+            orderedIds.forEach((id, i) => {
                 const p = planes[id];
+                const bodyKey = p.body || 'earth';
+                if (bodyKey !== lastBody) {
+                    lastBody = bodyKey;
+                    const n = orderedIds.filter(x => (planes[x].body || 'earth') === bodyKey).length;
+                    if (list) list.innerHTML += `<div class="body-group-header"><span>${BODY_NAMES[bodyKey] || bodyKey}</span><span>${n} ${n === 1 ? 'plano' : 'planos'}</span></div>`;
+                }
                 planeGroupById[id] = createPlane(i, p.alt, p.inc, p.count, p.color, p.body || 'earth');
                 let bodyName = 'Kerbin';
                 if (p.body === 'moon') bodyName = 'Mun';
