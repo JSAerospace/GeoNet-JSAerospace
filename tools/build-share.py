@@ -19,6 +19,7 @@ Variables de entorno opcionales:
     JSA_SITE_BASE  URL pública del sitio (por defecto GitHub Pages)
 """
 
+import datetime
 import html
 import json
 import os
@@ -46,6 +47,14 @@ STATUS_LABEL = {
     'failure': 'Lanzamiento fallido',
     'in_flight': 'En vuelo',
     'upcoming': 'Programado',
+}
+# Color de la barra lateral en Discord y marca de cada estado
+STATUS_STYLE = {
+    'upcoming': ('#00f0ff', '🟦'),
+    'in_flight': ('#f5b301', '🟨'),
+    'success': ('#22c55e', '🟩'),
+    'failed': ('#ef4444', '🟥'),
+    'failure': ('#ef4444', '🟥'),
 }
 
 
@@ -98,7 +107,7 @@ def abs_url(path):
 
 
 def esc(value):
-    return html.escape(str(value or ''), quote=True)
+    return html.escape(str(value or ''), quote=True).replace('\n', '&#10;')
 
 
 def one_line(text, limit=280):
@@ -143,18 +152,21 @@ def date_label(mission):
 
 # ----------------------------------------------------------------------------- HTML
 
-def build_head(*, title, description, url, image=None, image_alt='', canonical_extra=''):
+def build_head(*, title, description, url, image=None, image_alt='', canonical_extra='',
+               site_name='J.S. Aerospace', color=None):
     """Bloque social de la copia. Sin imagen la tarjeta sale solo con texto."""
     tags = [
         '<title>%s</title>' % esc(title),
         '<meta name="description" content="%s">' % esc(description),
         '<link rel="canonical" href="%s">' % esc(url),
-        '<meta property="og:site_name" content="J.S. Aerospace">',
+        '<meta property="og:site_name" content="%s">' % esc(site_name),
         '<meta property="og:type" content="article">',
         '<meta property="og:url" content="%s">' % esc(url),
         '<meta property="og:title" content="%s">' % esc(title),
         '<meta property="og:description" content="%s">' % esc(description),
     ]
+    if color:
+        tags.append('<meta name="theme-color" content="%s">' % color)
     if image:
         tags += [
             '<meta property="og:image" content="%s">' % esc(image),
@@ -179,6 +191,8 @@ def render_page(template, head_block, marker_script):
     text = template
     text = re.sub(r'[ \t]*<title>.*?</title>[ \t]*\r?\n?', '', text, count=1, flags=re.S)
     text = re.sub(r'[ \t]*<meta\s+(?:property="og:[^"]*"|name="twitter:[^"]*"|name="description")[^>]*>\r?\n?', '', text)
+    if 'name="theme-color"' in head_block:
+        text = re.sub(r'[ \t]*<meta\s+name="theme-color"[^>]*>\r?\n?', '', text)
     text = re.sub(r'[ \t]*<link\s+rel="canonical"[^>]*>\r?\n?', '', text)
     if '</head>' not in text:
         raise RuntimeError('La plantilla no tiene </head>')
@@ -210,7 +224,13 @@ def mission_page(key, mission, template):
     site = str(mission.get('location') or mission.get('site') or 'J.S. Aerospace Pad').strip()
     destination = str(mission.get('destination') or mission.get('orbit') or 'No especificada').strip()
     payload = str(mission.get('payload') or 'No especificada').strip()
-    status = STATUS_LABEL.get(str(mission.get('status') or '').lower(), '')
+    state = str(mission.get('status') or '').lower()
+    if state not in STATUS_LABEL:
+        # Mismo criterio que mision.html: sin estado, decide la fecha
+        parts = date_parts(mission.get('date'))
+        state = 'upcoming' if parts and datetime.date(*parts) >= datetime.date.today() else 'success'
+    status = STATUS_LABEL[state]
+    color, mark = STATUS_STYLE[state]
     when = date_label(mission)
 
     images = as_list(mission.get('images')) or as_list(mission.get('image'))
@@ -223,16 +243,23 @@ def mission_page(key, mission, template):
             'con %s como carga útil y destino %s.' % (title, vehicle, site, payload, destination)
         )
 
-    headline = ' · '.join([p for p in (title, vehicle, when if when else '') if p])
     filename = 'm-%s.html' % slug(key)
     url = SITE_BASE + filename
 
+    lines = ['🛰️ Vehículo: %s' % vehicle]
+    if when:
+        lines.append('📅 Fecha: %s' % when)
+    lines.append('%s Estado: %s' % (mark, status))
+    lines += ['', description]
+
     head = build_head(
-        title=headline + ' · J.S. Aerospace',
-        description=description,
+        title='🚀 ' + title,
+        description='\n'.join(lines),
         url=url,
         image=abs_url(image_path),
-        image_alt='%s · %s%s' % (title, vehicle, (' · ' + status) if status else ''),
+        image_alt='%s · %s · %s' % (title, vehicle, status),
+        site_name='J.S. Aerospace · Manifiesto',
+        color=color,
     )
     return filename, render_page(template, head, marker('mission', key, url))
 
