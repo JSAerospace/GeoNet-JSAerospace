@@ -1193,6 +1193,7 @@
                 <div class="view-tabs">
                     <button class="view-tab active" onclick="setViewMode('all')" id="btn-all">Lanzamientos</button>
                     <button class="view-tab" onclick="openStatsModal()" id="btn-stats">Estadísticas</button>
+                    <button class="view-tab" id="btn-links" onclick="window.generateAllLinks()" style="display:none;">Generar links</button>
                 </div>
 
                 <div class="filter-row" id="filter-bar">
@@ -1572,6 +1573,7 @@
                     authBtn.innerHTML = `<img src="${user.photoURL || 'https://via.placeholder.com/32'}" class="user-avatar" alt="Avatar"><span>${user.displayName || user.email.split('@')[0]}</span>`;
                 }
                 if (addBtn) addBtn.style.display = isAdmin ? 'flex' : 'none';
+                if (safeGet('btn-links')) safeGet('btn-links').style.display = isAdmin ? '' : 'none';
             } else {
                 currentUser = null;
                 isAdmin = false;
@@ -1580,6 +1582,7 @@
                     authBtn.innerHTML = `<i class="fas fa-user"></i><span id="authBtnText">Iniciar Sesión</span>`;
                 }
                 if (addBtn) addBtn.style.display = 'none';
+                if (safeGet('btn-links')) safeGet('btn-links').style.display = 'none';
             }
             updateChatView();
             renderCalendar();
@@ -1864,7 +1867,10 @@
                 return;
             }
 
-            filtered.forEach(launch => {
+            filtered.forEach(raw => {
+                const launch = { ...raw };
+                ['id', 'mission', 'description', 'vehicle', 'location', 'site', 'provider', 'landing']
+                    .forEach(k => { if (launch[k]) launch[k] = esc(launch[k]); });
                 const d = launch.dateObj;
                 const day = String(d.getDate()).padStart(2, '0');
                 const monthShort = monthNames[d.getMonth()];
@@ -1982,14 +1988,14 @@
                     </div>
                 `;
 
-                card.onclick = () => window.viewMissionDetails(launch.id);
+                card.onclick = () => window.viewMissionDetails(raw.id);
                 card.tabIndex = 0;
                 card.setAttribute('role', 'link');
-                card.setAttribute('aria-label', `Ver detalles de ${launch.mission}`);
+                card.setAttribute('aria-label', `Ver detalles de ${raw.mission}`);
                 card.onkeydown = (e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        window.viewMissionDetails(launch.id);
+                        window.viewMissionDetails(raw.id);
                     }
                 };
                 grid.appendChild(card);
@@ -2008,6 +2014,99 @@
                 alert('Link copiado');
             } catch (e) {
                 prompt('Copiá el link:', url);
+            }
+        };
+
+        // ===== Links con vista previa: crea m/<id>.html en GitHub =====
+        const GH_API = 'https://api.github.com/repos/jsaerospace/GeoNet-JSAerospace/contents/';
+        const SITE = 'https://jsaerospace.github.io/GeoNet-JSAerospace/';
+        let ghToken = ''; // solo en memoria: no se guarda en ningún lado
+
+        const esc = (s) => String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+            .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        function previewPage(id, m) {
+            const name = m.title || m.mission || m.name || 'Misión';
+            const meses = 'ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC'.split(' ');
+            let y, mo, d, fecha = '';
+            const s = String(m.date || m.datetimeISO || '');
+            let r;
+            if ((r = s.match(/^(\d{4})-(\d\d)-(\d\d)/))) [, y, mo, d] = r;
+            else if ((r = s.match(/^(\d\d?)\/(\d\d?)\/(\d{4})/))) [, d, mo, y] = r;
+            if (y) {
+                fecha = `${Number(d)} ${meses[mo - 1]} ${y}`;
+                if (m.net) fecha = 'NET ' + (m.netPrecision === 'year' ? y : m.netPrecision === 'month' ? `${meses[mo - 1]} ${y}` : fecha);
+            }
+            const estado = { success: 'Éxito', failed: 'Fallo', failure: 'Fallo', in_flight: 'En vuelo' }[m.status] || 'Programado';
+            let desc = [m.vehicle, fecha, estado].filter(Boolean).join(' · ');
+            if (m.description) desc += ' — ' + String(m.description).replace(/\s+/g, ' ').slice(0, 180);
+
+            let imgs = m.images || [];
+            if (!Array.isArray(imgs)) imgs = Object.values(imgs);
+            let img = imgs.find(Boolean) || m.image || 'assets/social/site-card.png';
+            if (!img.startsWith('http')) img = new URL(encodeURI(img.includes('/') ? img : 'Imagenes/' + img), SITE).href;
+
+            const dest = '../mision.html?id=' + encodeURIComponent(id);
+            return `<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8">
+<title>Misión · ${esc(name)}</title>
+<meta property="og:site_name" content="J.S. Aerospace">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Misión · ${esc(name)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:image" content="${esc(img)}">
+<meta property="og:url" content="${SITE}m/${esc(id)}.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#00f0ff">
+<script>location.replace(${JSON.stringify(dest)});<\/script>
+</head><body><a href="${esc(dest)}">Ver misión</a></body></html>
+`;
+        }
+
+        async function github(path, options = {}) {
+            if (!ghToken) ghToken = (prompt('Pegá tu token de GitHub (para crear el link de la misión):') || '').trim();
+            if (!ghToken) throw new Error('falta el token');
+            const res = await fetch(GH_API + path, {
+                ...options,
+                cache: 'no-store',
+                headers: { Authorization: 'Bearer ' + ghToken, Accept: 'application/vnd.github+json' }
+            });
+            if (res.status === 401 || res.status === 403) {
+                ghToken = '';
+                throw new Error('GitHub rechazó el token o no tiene permiso');
+            }
+            return res;
+        }
+
+        // m = datos de la misión, o null para borrar su link
+        async function syncPreview(id, m) {
+            const path = 'm/' + encodeURIComponent(id) + '.html';
+            const current = await github(path);
+            if (!current.ok && current.status !== 404) throw new Error('GitHub respondió ' + current.status);
+            const sha = current.ok ? (await current.json()).sha : undefined;
+            if (!m && !sha) return;
+            const body = { message: 'Link de misión ' + id, sha };
+            if (m) body.content = btoa(String.fromCharCode(...new TextEncoder().encode(previewPage(id, m))));
+            const res = await github(path, { method: m ? 'PUT' : 'DELETE', body: JSON.stringify(body) });
+            if (!res.ok) throw new Error('GitHub respondió ' + res.status);
+        }
+
+        async function trySync(id, m) {
+            try { await syncPreview(id, m); }
+            catch (err) { alert('La misión se guardó, pero no se pudo actualizar su link: ' + err.message); }
+        }
+
+        window.generateAllLinks = async () => {
+            let ok = 0;
+            try {
+                for (const m of allLaunches) {
+                    await syncPreview(m.id, { ...m, title: m.mission });
+                    ok++;
+                }
+                alert(`Listo: ${ok} links creados. Se publican en unos minutos.`);
+            } catch (err) {
+                alert(`Se crearon ${ok} links y después falló: ${err.message}`);
             }
         };
 
@@ -2109,6 +2208,7 @@
                     net: !m.net,
                     updatedAt: new Date().toISOString()
                 });
+                await trySync(id, { ...m, title: m.mission, net: !m.net });
             } catch (err) {
                 alert('No se pudo actualizar NET: ' + err.message);
             }
@@ -2117,6 +2217,7 @@
         window.deleteLaunch = async (id) => {
             if (confirm('¿Eliminar esta misión de J.S. Aerospace?')) {
                 await remove(ref(database, 'missions/' + id));
+                await trySync(id, null);
             }
         };
 
@@ -2172,11 +2273,13 @@
                 };
 
                 try {
+                    let savedId = id;
                     if (id) {
                         await update(ref(database, 'missions/' + id), data);
                     } else {
-                        await push(ref(database, 'missions'), data);
+                        savedId = (await push(ref(database, 'missions'), data)).key;
                     }
+                    await trySync(savedId, data);
                     safeGet('missionModal').classList.remove('active');
                     missionForm.reset();
                     safeGet('editingMissionId').value = '';
