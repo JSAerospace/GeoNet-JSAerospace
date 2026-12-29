@@ -1930,6 +1930,7 @@
                                     : `<div class="hero-countdown-time" data-live-countdown="${launch.datetimeISO}">${countdownText}</div>`}
                             </div>
                             <button class="hero-launch-btn" onclick="window.viewMissionDetails('${launch.id}')">VER DETALLES</button>
+                            <button class="hero-launch-btn" onclick="window.shareLaunch('${launch.id}')">COPIAR LINK</button>
                         </div>
                     `;
                     heroContainer.appendChild(hero);
@@ -1976,6 +1977,7 @@
                             <div class="location-row"><span>📍</span><span>${launch.location || launch.site || 'J.S. Aerospace Base'}</span></div>
                             <div class="detail-item"><span class="label">Proveedor:</span><span style="font-weight:600">${launch.provider || 'J.S. Aerospace'}</span></div>
                             <div class="detail-item"><span class="label">Aterrizaje:</span><span style="font-weight:600">${launch.landing || 'Gasto'}</span></div>
+                            <button type="button" onclick="event.stopPropagation(); window.shareLaunch('${launch.id}')" onkeydown="event.stopPropagation()" style="margin-top:10px; background:rgba(0,0,0,0.65); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:4px; padding:6px 12px; cursor:pointer; font-weight:700;">🔗 COPIAR LINK</button>
                         </div>
                     </div>
                 `;
@@ -1992,6 +1994,21 @@
                 };
                 grid.appendChild(card);
             });
+        };
+
+        // Copiar el link con vista previa (m/<id>.html)
+        window.shareLaunch = async (id) => {
+            const url = new URL('m/' + encodeURIComponent(id) + '.html', location.href).href;
+            try {
+                const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+                if (!res.ok) return alert('El link de esta misión todavía se está generando. Probá en unos minutos.');
+            } catch (e) { /* sin conexión para comprobar: se copia igual */ }
+            try {
+                await navigator.clipboard.writeText(url);
+                alert('Link copiado');
+            } catch (e) {
+                prompt('Copiá el link:', url);
+            }
         };
 
         // Open Mission Details Page
