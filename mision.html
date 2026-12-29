@@ -1143,7 +1143,7 @@
                     '</div>' +
                     countdown +
                     '<div class="m-hero-actions">' +
-                    '<button type="button" class="m-btn ghost" id="mShare"><i class="fas fa-link"></i>Compartir</button>' +
+                    '<button type="button" class="m-btn ghost" id="mShare"><i class="fas fa-link"></i><span>Copiar enlace</span></button>' +
                     '</div>' +
                     '</div></div>' +
                     '</section>' +
@@ -1196,14 +1196,28 @@
                 content.hidden = false;
                 el('m-loading').hidden = true;
 
-                // Botón de compartir: copia el enlace con vista previa enriquecida
+                // Siempre copia el enlace m-<clave>.html, el que muestra foto y descripción en Discord
                 if (window.JSShare) {
-                    window.JSShare.attach({
-                        kind: 'mission',
-                        id: m.__key,
-                        title: title + ' · J.S. Aerospace',
-                        text: intro,
-                        button: el('mShare')
+                    var url = window.JSShare.previewUrl('mission', m.__key);
+                    var btn = el('mShare');
+                    var label = btn.querySelector('span');
+                    // ¿Ya está publicada? Si es así, también se muestra en la barra de direcciones
+                    var check = fetch(url, { method: 'HEAD', cache: 'no-store' })
+                        .then(function (r) {
+                            if (r.ok) { try { history.replaceState(null, '', url); } catch (e) { /* se ignora */ } }
+                            return r.ok;
+                        })
+                        .catch(function () { return false; });
+                    btn.addEventListener('click', function () {
+                        var copied = navigator.clipboard
+                            ? navigator.clipboard.writeText(url)
+                            : Promise.reject(new Error('sin portapapeles'));
+                        copied.then(function () {
+                            return check.then(function (ok) {
+                                label.textContent = ok ? 'Enlace copiado' : 'Copiado · aún sin publicar';
+                                setTimeout(function () { label.textContent = 'Copiar enlace'; }, 3000);
+                            });
+                        }).catch(function () { window.prompt('Copiá el enlace:', url); });
                     });
                 }
 
